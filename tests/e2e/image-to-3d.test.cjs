@@ -102,17 +102,16 @@ h.run(async () => {
 	/** @type {any[]} */
 	const textTasks = [];
 	const task = (route) =>
-		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCEEDED', progress: 100, model_urls: { glb: new URL(route.request().url()).origin + MESHY + '/out.glb' } }) });
-	await page.route('**/mock-meshy/openapi/v1/image-to-3d', (route) => {
+		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCEEDED', progress: 100, output: { model_urls: { glb: new URL(route.request().url()).origin + MESHY + '/out.glb' } } }) });
+	await page.route('**/mock-meshy/openapi/v2/image-to-3d', (route) => {
 		imageTasks.push(route.request().postDataJSON());
-		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: 'img-' + imageTasks.length }) });
+		route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: 'img-' + imageTasks.length }) });
 	});
-	await page.route('**/mock-meshy/openapi/v1/image-to-3d/**', task);
 	await page.route('**/mock-meshy/openapi/v2/text-to-3d', (route) => {
 		textTasks.push(route.request().postDataJSON());
-		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: 'txt-1' }) });
+		route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: 'txt-1', result: 'txt-1' }) });
 	});
-	await page.route('**/mock-meshy/openapi/v2/text-to-3d/**', task);
+	await page.route('**/mock-meshy/openapi/v2/tasks/*', task);
 	await page.route('**/mock-meshy/out.glb', (route) => route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: glb }));
 
 	const B = await h.setupPage(browser, 'B');
@@ -266,8 +265,8 @@ h.run(async () => {
 	// ---- 73 AI4: errors that name the provider and what to try -----------------------------------------
 	await setProvider(page, 'meshy');
 	for (const [status, want] of [[402, /Meshy: out of credits — add credits/], [401, /Meshy rejected the API key — check it in Settings/]]) {
-		await page.unroute('**/mock-meshy/openapi/v1/image-to-3d');
-		await page.route('**/mock-meshy/openapi/v1/image-to-3d', (route) => route.fulfill({ status, contentType: 'application/json', body: '{"message":"no"}' }));
+		await page.unroute('**/mock-meshy/openapi/v2/image-to-3d');
+		await page.route('**/mock-meshy/openapi/v2/image-to-3d', (route) => route.fulfill({ status, contentType: 'application/json', body: '{"message":"no"}' }));
 		await page.evaluate(OPEN);
 		await page.waitForSelector('#mesh-gen-viewport');
 		await page.click('#mesh-gen-viewport');

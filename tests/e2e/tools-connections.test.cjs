@@ -42,9 +42,9 @@ h.run(async () => {
 	);
 	/** @type {string[]} */
 	const meshAuth = [];
-	await page.route('**/mock-meshy/openapi/v2/text-to-3d**', (r) => {
+	await page.route('**/mock-meshy/openapi/v2/tasks?type=text-to-3d&page_size=1', (r) => {
 		meshAuth.push(r.request().headers()['authorization'] ?? '');
-		return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+		return r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":[],"has_more":false}' });
 	});
 	await page.route('**/mock-comfy/system_stats', (r) =>
 		r.fulfill({ status: 200, contentType: 'application/json', body: '{"system":{}}' })

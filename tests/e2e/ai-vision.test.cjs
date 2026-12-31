@@ -165,12 +165,12 @@ h.run(async () => {
 	);
 	/** @type {any[]} */
 	const tasks = [];
-	await page.route('**/mock-meshy/openapi/v1/image-to-3d', (route) => {
+	await page.route('**/mock-meshy/openapi/v2/image-to-3d', (route) => {
 		tasks.push(route.request().postDataJSON());
-		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: 'i1' }) });
+		route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: 'i1' }) });
 	});
-	await page.route('**/mock-meshy/openapi/v1/image-to-3d/**', (route) =>
-		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCEEDED', progress: 100, model_urls: { glb: new URL(route.request().url()).origin + '/mock-meshy/out.glb' } }) })
+	await page.route('**/mock-meshy/openapi/v2/tasks/i1', (route) =>
+		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'SUCCEEDED', progress: 100, output: { model_urls: { glb: new URL(route.request().url()).origin + '/mock-meshy/out.glb' } } }) })
 	);
 	await page.route('**/mock-meshy/out.glb', (route) => route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: glb }));
 	const B = await h.setupPage(browser, 'B');

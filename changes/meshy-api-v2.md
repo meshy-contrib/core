@@ -1,0 +1,1 @@
+- **Meshy generation uses API v2:** Text and image prompts create one task each, whether you choose an untextured Preview or a textured Refine. The connection test uses the new API too.

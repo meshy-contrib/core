@@ -114,6 +114,7 @@ describe('meshTest.js', () => {
 		expect(r.detail).toMatch(REFUSED);
 		expect(r.detail).not.toMatch(/Could not reach|msy-secret/);
 		expect(calls.length).toBe(1);
+		expect(calls[0].url).toBe('https://gw.example.net/openapi/v2/tasks?type=text-to-3d&page_size=1');
 		expect(calls[0].init.redirect).toBe('manual');
 	});
 	it('ComfyUI Test with a token: refused; without one: sent as before', async () => {
@@ -146,7 +147,7 @@ describe('meshAdapters/meshy.js', () => {
 	});
 	it('poll: a redirect is an error result, not a throw the job would poll through', async () => {
 		const calls = stubFetch(() => REDIRECT);
-		const r = await meshy.poll(config, { taskId: 't1', phase: 'preview', mode: 'preview' });
+		const r = await meshy.poll(config, { taskId: 't1' });
 		expect(r.status).toBe('error');
 		expect(r.error).toMatch(REFUSED);
 		expect(calls[0].init.redirect).toBe('manual');
@@ -155,7 +156,7 @@ describe('meshAdapters/meshy.js', () => {
 		stubFetch(() => {
 			throw new TypeError('Failed to fetch');
 		});
-		await expect(meshy.poll(config, { taskId: 't1', phase: 'preview', mode: 'preview' })).rejects.toBeInstanceOf(TypeError);
+		await expect(meshy.poll(config, { taskId: 't1' })).rejects.toBeInstanceOf(TypeError);
 	});
 	it('the result download carries no key and no redirect mode (a signed CDN address may redirect)', async () => {
 		const calls = stubFetch(() => new Response(new Uint8Array(16), { status: 200 }));

@@ -83,15 +83,16 @@ h.run(async () => {
 		const body = route.request().postDataJSON();
 		submits.push(body);
 		if (/broke/.test(body?.prompt ?? '')) return route.fulfill({ status: 402, contentType: 'application/json', body: JSON.stringify({ message: 'Insufficient funds' }) });
-		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: 'txt-' + submits.length }) });
+		const id = 'txt-' + submits.length;
+		route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id, result: id }) });
 	});
-	await page.route('**/mock-meshy/openapi/v2/text-to-3d/**', (route) => {
+	await page.route('**/mock-meshy/openapi/v2/tasks/*', (route) => {
 		polls++;
 		const origin = new URL(route.request().url()).origin;
 		route.fulfill({
 			status: 200,
 			contentType: 'application/json',
-			body: JSON.stringify(release ? { status: 'SUCCEEDED', progress: 100, model_urls: { glb: origin + MESHY + '/out.glb' } } : { status: 'IN_PROGRESS', progress: 40 })
+			body: JSON.stringify(release ? { status: 'SUCCEEDED', progress: 100, output: { model_urls: { glb: origin + MESHY + '/out.glb' } } } : { status: 'IN_PROGRESS', progress: 40, output: null })
 		});
 	});
 	await page.route('**/mock-meshy/out.glb', (route) => route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: glb }));

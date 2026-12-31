@@ -54,8 +54,8 @@ const seenA = [];
 const A = await serve((req, res) => {
 	const u = new URL(String(req.url), 'http://x');
 	seenA.push({ method: String(req.method), url: u.pathname, keyed: KEY_HEADERS.some((h) => req.headers[h]) });
-	const json = (/** @type {any} */ o) => {
-		res.writeHead(200, { 'Content-Type': 'application/json' });
+	const json = (/** @type {any} */ o, status = 200) => {
+		res.writeHead(status, { 'Content-Type': 'application/json' });
 		res.end(JSON.stringify(o));
 	};
 	const to = (/** @type {number} */ status, /** @type {string | null} */ loc) => {
@@ -73,11 +73,11 @@ const A = await serve((req, res) => {
 	if (p === '/comfy-hist/prompt') return json({ prompt_id: 'job1' });
 	if (p === '/comfy-hist/history/job1') return to(307, B.url + '/history/job1');
 	// Meshy whose task poll redirects
-	if (p === '/meshy-poll/openapi/v2/text-to-3d' && req.method === 'POST') return json({ result: 'task1' });
-	if (p === '/meshy-poll/openapi/v2/text-to-3d/task1') return to(302, B.url + '/openapi/v2/text-to-3d/task1');
+	if (p === '/meshy-poll/openapi/v2/text-to-3d' && req.method === 'POST') return json({ id: 'task1', result: 'task1' }, 202);
+	if (p === '/meshy-poll/openapi/v2/tasks/task1') return to(302, B.url + '/openapi/v2/tasks/task1');
 	// Meshy that works, and whose GLB link (no key on it) is a redirect to B: followed, as before
-	if (p === '/meshy-ok/openapi/v2/text-to-3d' && req.method === 'POST') return json({ result: 'task2' });
-	if (p === '/meshy-ok/openapi/v2/text-to-3d/task2') return json({ status: 'SUCCEEDED', model_urls: { glb: A.url + '/r302/files/model.glb' } });
+	if (p === '/meshy-ok/openapi/v2/text-to-3d' && req.method === 'POST') return json({ id: 'task2', result: 'task2' }, 202);
+	if (p === '/meshy-ok/openapi/v2/tasks/task2') return json({ status: 'SUCCEEDED', output: { model_urls: { glb: A.url + '/r302/files/model.glb' } } });
 	if (p === '/ok/chat/completions') return json({ choices: [{ message: { content: 'from A' } }] });
 	res.writeHead(404);
 	res.end();

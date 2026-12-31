@@ -6,7 +6,7 @@
 //   poll(config, ref)                        -> {status, progress?, error?,
 //                                                ref?, resultRef?}
 //        status: 'running' | 'done' | 'error'; ref? updates the handle (for
-//        multi-phase backends like Meshy preview->refine); resultRef locates the GLB
+//        multi-phase backends); resultRef locates the GLB
 //   fetchResult(config, resultRef)           -> ArrayBuffer   (GLB bytes)
 //
 // Adapters never assume browser globals beyond fetch. CORS is the caller's concern

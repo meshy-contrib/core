@@ -1,7 +1,7 @@
 // Roadmap 73 AI1 — a picture as mesh-generation input, the adapter half against a stub fetch: Meshy's
-// image-to-3d contract (v1 path, data URI, the mode decides should_texture, polling follows the task's
-// own path) and ComfyUI's {{IMAGE}} (uploaded first, its returned name in the graph, a mismatch refused
-// before anything is sent). COUNTERFACTUAL: with no picture the text path is untouched.
+// v2 text and image contracts (the mode decides should_texture, all tasks use the same poll route)
+// and ComfyUI's {{IMAGE}} (uploaded first, its returned name in the graph, a mismatch refused
+// before anything is sent).
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as meshy from '../../src/lib/ai/meshAdapters/meshy.js';
 import * as comfyui from '../../src/lib/ai/meshAdapters/comfyui.js';
@@ -16,7 +16,7 @@ function stubFetch(answer) {
 	const calls = [];
 	vi.stubGlobal('fetch', async (/** @type {string} */ url, /** @type {any} */ init) => {
 		calls.push({ url, init });
-		return new Response(JSON.stringify(answer(url, init)), { status: 200 });
+		return new Response(JSON.stringify(answer(url, init)), { status: init?.method === 'POST' ? 202 : 200 });
 	});
 	return calls;
 }
@@ -24,42 +24,80 @@ function stubFetch(answer) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Meshy image-to-3d', () => {
-	it('sends the data URI to the v1 path; Preview is untextured and carries no words', async () => {
-		const calls = stubFetch(() => ({ result: 't1' }));
+	it('sends the data URI to the v2 path; Preview is untextured and carries no words', async () => {
+		const calls = stubFetch(() => ({ id: 't1' }));
 		const ref = await meshy.submit({ ...MESHY, mode: 'preview' }, { prompt: 'blue', image: IMAGE });
-		expect(calls[0].url).toBe('https://m.test/openapi/v1/image-to-3d');
+		expect(calls[0].url).toBe('https://m.test/openapi/v2/image-to-3d');
 		const body = JSON.parse(calls[0].init.body);
 		expect(body.image_url).toBe('data:image/webp;base64,' + IMAGE.data);
+		expect(body.ai_model).toBe('latest');
 		expect(body.should_texture).toBe(false);
 		expect(body.should_remesh).toBe(true);
+		expect(body.texture_model).toBeUndefined();
 		expect(body.texture_prompt).toBeUndefined();
-		expect(ref).toMatchObject({ taskId: 't1', path: '/openapi/v1/image-to-3d' });
+		expect(ref).toEqual({ taskId: 't1' });
 	});
 
 	it('Refine textures in the one task, the prompt as texture_prompt capped at 800', async () => {
-		const calls = stubFetch(() => ({ result: 't2' }));
+		const calls = stubFetch(() => ({ id: 't2' }));
 		await meshy.submit({ ...MESHY, mode: 'refine' }, { prompt: 'x'.repeat(900), image: IMAGE });
 		const body = JSON.parse(calls[0].init.body);
 		expect(body.should_texture).toBe(true);
+		expect(body.texture_model).toBe('meshy-7');
 		expect(body.texture_prompt).toHaveLength(800);
 	});
 
-	it('polls the task on its own path and never starts a text-to-3d refine', async () => {
-		const calls = stubFetch(() => ({ status: 'SUCCEEDED', progress: 100, model_urls: { glb: 'https://cdn.test/a.glb' } }));
-		const r = await meshy.poll(MESHY, { taskId: 't2', phase: 'image', mode: 'refine', path: '/openapi/v1/image-to-3d' });
+	it('polls the task on the unified path and never starts a text-to-3d refine', async () => {
+		const calls = stubFetch(() => ({ status: 'SUCCEEDED', progress: 100, output: { model_urls: { glb: 'https://cdn.test/a.glb' } } }));
+		const r = await meshy.poll(MESHY, { taskId: 't/2' });
 		expect(calls).toHaveLength(1);
-		expect(calls[0].url).toBe('https://m.test/openapi/v1/image-to-3d/t2');
+		expect(calls[0].url).toBe('https://m.test/openapi/v2/tasks/t%2F2');
 		expect(r).toMatchObject({ status: 'done', resultRef: { url: 'https://cdn.test/a.glb' } });
 	});
+});
 
-	it('counterfactual: no picture = the text path as before', async () => {
-		const calls = stubFetch(() => ({ result: 't3' }));
-		const ref = await meshy.submit({ ...MESHY, mode: 'preview' }, { prompt: 'a pot' });
-		expect(calls[0].url).toBe('https://m.test/openapi/v2/text-to-3d');
-		expect(JSON.parse(calls[0].init.body)).toMatchObject({ mode: 'preview', prompt: 'a pot' });
-		expect(ref).toEqual({ taskId: 't3', phase: 'preview', mode: 'preview' });
-		await meshy.poll(MESHY, ref);
-		expect(calls[1].url).toBe('https://m.test/openapi/v2/text-to-3d/t3');
+describe('Meshy text-to-3d', () => {
+	it.each([
+		{ mode: 'preview', textured: false },
+		{ mode: 'refine', textured: true }
+	])('submits and polls one $mode task when there is no picture', async ({ mode, textured }) => {
+		const url = 'https://cdn.test/pot.glb';
+		const calls = stubFetch((_, init) =>
+			init?.method === 'POST'
+				? { id: 't3', result: 't3', status: 'PENDING', output: null }
+				: { status: 'SUCCEEDED', output: { model_urls: { glb: url } } }
+		);
+		const config = { ...MESHY, mode };
+		const ref = await meshy.submit(config, { prompt: 'a pot' });
+		expect(calls[0].init.method).toBe('POST');
+		expect(calls[0].init.headers['User-Agent']).toMatch(/^theprototype\.app\//);
+		expect(JSON.parse(calls[0].init.body)).toEqual({
+			prompt: 'a pot',
+			ai_model: 'latest',
+			should_texture: textured,
+			should_remesh: true,
+			...(textured ? { texture_model: 'meshy-7' } : {})
+		});
+		expect(ref).toEqual({ taskId: 't3' });
+		await expect(meshy.poll(config, ref)).resolves.toEqual({ status: 'done', resultRef: { url } });
+		expect(calls.map((call) => call.url)).toEqual([
+			'https://m.test/openapi/v2/text-to-3d',
+			'https://m.test/openapi/v2/tasks/t3'
+		]);
+	});
+
+	it('rejects a create response without a task id', async () => {
+		stubFetch(() => ({}));
+		await expect(meshy.submit(MESHY, { prompt: 'a pot' })).rejects.toThrow('Meshy did not return a task id');
+	});
+
+	it.each([
+		{ response: { status: 'IN_PROGRESS', progress: 42, output: null }, expected: { status: 'running', progress: 0.42 } },
+		{ response: { status: 'SUCCEEDED', output: null }, expected: { status: 'error', error: 'Meshy task succeeded but returned no GLB url' } },
+		{ response: { status: 'FAILED', task_error: { message: 'Generation failed' } }, expected: { status: 'error', error: 'Generation failed' } }
+	])('reports $response.status with the v2 task fields', async ({ response, expected }) => {
+		stubFetch(() => response);
+		await expect(meshy.poll(MESHY, { taskId: 't3' })).resolves.toEqual(expected);
 	});
 });
 

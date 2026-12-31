@@ -62,18 +62,18 @@ h.run(async () => {
 		route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: glbBuf })
 	);
 
-	// --- mock Meshy (preview -> succeeded -> model_urls.glb) ---
+	// --- mock Meshy (Preview task -> succeeded -> output.model_urls.glb) ---
 	let meshyPolls = 0;
 	let meshyGlbUrl = MESHY + '/download.glb'; // switched to the blocked url later
 	await A.page.route('**/mock-meshy/openapi/v2/text-to-3d', (route) =>
-		route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: 'task-1' }) })
+		route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: 'task-1', result: 'task-1' }) })
 	);
-	await A.page.route('**/mock-meshy/openapi/v2/text-to-3d/**', (route) => {
+	await A.page.route('**/mock-meshy/openapi/v2/tasks/task-1', (route) => {
 		meshyPolls++;
 		route.fulfill({
 			status: 200,
 			contentType: 'application/json',
-			body: JSON.stringify({ status: 'SUCCEEDED', progress: 100, model_urls: { glb: meshyGlbUrl } })
+			body: JSON.stringify({ status: 'SUCCEEDED', progress: 100, output: { model_urls: { glb: meshyGlbUrl } } })
 		});
 	});
 	await A.page.route('**/mock-meshy/download.glb', (route) =>

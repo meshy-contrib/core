@@ -1,7 +1,7 @@
 // 59 T4 — Test for a mesh-generation provider (Settings ▸ AI). Mesh providers had
 // no Test at all: the first sign of a wrong URL or key was a failed generation. Both probes are
 // READ-ONLY and cost nothing — ComfyUI answers `GET /system_stats`; Meshy lists our own tasks
-// (`GET /openapi/v2/text-to-3d?page_size=1`, no generation, no credits). A ComfyUI workflow is
+// (`GET /openapi/v2/tasks?type=text-to-3d&page_size=1`, no generation, no credits). A ComfyUI workflow is
 // checked locally (valid JSON with a {{PROMPT}} slot) because a server can be up while the
 // workflow it was given cannot run.
 
@@ -16,7 +16,9 @@ export async function testMeshProvider(config, signal) {
 	if (config.kind === 'meshy' && !config.apiKey)
 		return { ok: false, detail: 'Meshy needs an API key' };
 	const url =
-		config.kind === 'meshy' ? base + '/openapi/v2/text-to-3d?page_size=1' : base + '/system_stats';
+		config.kind === 'meshy'
+			? base + '/openapi/v2/tasks?type=text-to-3d&page_size=1'
+			: base + '/system_stats';
 	/** @type {Response} */
 	let res;
 	try {

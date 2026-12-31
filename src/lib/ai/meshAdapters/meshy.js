@@ -1,35 +1,33 @@
-// Meshy adapter (roadmap #11, G4) — reference HOSTED text-to-3D backend.
-// Roadmap 73 AI1: a params.image goes to image-to-3d instead — ONE task whatever the mode (Preview =
-// should_texture off), its own v1 path threaded through `ref`, the same GLB result and import after that.
-//
-// Meshy v2 text-to-3d is two-phase: `preview` builds geometry, `refine` adds PBR
-// textures using the preview task id. We expose both via the provider's `mode`:
-//   mode 'preview' -> one task, untextured mesh (fast, cheap)
-//   mode 'refine'  -> preview task, then a refine task (textured; more credits)
-// The two phases are threaded through the `ref` handle so meshJobs stays generic.
+// Meshy API v2 creates one task for either text or image input.
+// Preview returns an untextured mesh; Refine adds PBR textures in the same task.
 //
 // Auth: `Authorization: Bearer <MESHY_API_KEY>`. Note: the returned GLB is a signed
 // URL on Meshy's CDN — if the browser blocks it for CORS, that surfaces as a network
 // error in fetchResult; documented in docs/ai/generation.md.
-// API docs: https://docs.meshy.ai — last checked 2026-07-19.
+// API docs: https://docs.meshy.ai/api/v2
 
 import { AiRedirectError, fetchKeyed } from '../aiErrors.js'; // a leaf: a keyed request stops at a redirect
+import { APP_VERSION } from '../../version.js';
 
 const TEXT_TO_3D = '/openapi/v2/text-to-3d';
-const IMAGE_TO_3D = '/openapi/v1/image-to-3d';
+const IMAGE_TO_3D = '/openapi/v2/image-to-3d';
+const TASKS = '/openapi/v2/tasks';
 /** Meshy refuses a longer texture_prompt with a 400 */
 const TEXTURE_PROMPT_MAX = 800;
 
 /** @param {any} config @param {boolean} [json] */
 function authHeaders(config, json) {
 	/** @type {Record<string,string>} */
-	const h = { Authorization: 'Bearer ' + (config.apiKey || '') };
+	const h = {
+		Authorization: 'Bearer ' + (config.apiKey || ''),
+		'User-Agent': 'theprototype.app/' + APP_VERSION
+	};
 	if (json) h['Content-Type'] = 'application/json';
 	return h;
 }
 
-/** @param {any} config @param {any} body @param {string} [path] */
-async function createTask(config, body, path = TEXT_TO_3D) {
+/** @param {any} config @param {any} body @param {string} path */
+async function createTask(config, body, path) {
 	const res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + path, {
 		method: 'POST',
 		headers: authHeaders(config, true),
@@ -41,7 +39,7 @@ async function createTask(config, body, path = TEXT_TO_3D) {
 	}
 	/** @type {any} */
 	const json = await res.json().catch(() => ({}));
-	const id = json.result || json.id;
+	const id = json.id || json.result;
 	if (!id) throw new Error('Meshy did not return a task id');
 	return id;
 }
@@ -49,44 +47,41 @@ async function createTask(config, body, path = TEXT_TO_3D) {
 /**
  * @param {any} config
  * @param {{prompt: string, seed?: number, image?: {mimeType: string, data: string}}} params
- * @returns {Promise<{taskId: string, phase: string, mode: string, path?: string}>}
+ * @returns {Promise<{taskId: string}>}
  */
 export async function submit(config, params) {
 	if (!config.apiKey) throw new Error('Meshy needs an API key (set it in Settings)');
-	const mode = config.mode === 'refine' ? 'refine' : 'preview';
-	if (params.image) {
-		const textured = mode === 'refine';
-		const id = await createTask(
-			config,
-			{
+	const textured = config.mode === 'refine';
+	const source = params.image
+		? {
 				image_url: 'data:' + params.image.mimeType + ';base64,' + params.image.data,
-				should_texture: textured,
-				should_remesh: true, // what the text path asks for (image-to-3d's own default is off)
 				...(textured && params.prompt ? { texture_prompt: params.prompt.slice(0, TEXTURE_PROMPT_MAX) } : {})
-			},
-			IMAGE_TO_3D
-		);
-		return { taskId: id, phase: 'image', mode, path: IMAGE_TO_3D };
-	}
-	const id = await createTask(config, {
-		mode: 'preview',
-		prompt: params.prompt,
-		art_style: config.artStyle || 'realistic',
-		should_remesh: true
-	});
-	return { taskId: id, phase: 'preview', mode };
+			}
+		: { prompt: params.prompt };
+	const taskId = await createTask(
+		config,
+		{
+			...source,
+			ai_model: 'latest',
+			should_texture: textured,
+			should_remesh: true,
+			...(textured ? { texture_model: 'meshy-7' } : {})
+		},
+		params.image ? IMAGE_TO_3D : TEXT_TO_3D
+	);
+	return { taskId };
 }
 
 /**
  * @param {any} config
- * @param {{taskId: string, phase: string, mode: string, path?: string}} ref
- * @returns {Promise<{status: string, progress?: number, error?: string, ref?: any, resultRef?: any}>}
+ * @param {{taskId: string}} ref
+ * @returns {Promise<{status: string, progress?: number, error?: string, resultRef?: any}>}
  */
 export async function poll(config, ref) {
 	/** @type {Response} */
 	let res;
 	try {
-		res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + (ref.path || TEXT_TO_3D) + '/' + encodeURIComponent(ref.taskId), {
+		res = await fetchKeyed(config.baseUrl.replace(/\/+$/, '') + TASKS + '/' + encodeURIComponent(ref.taskId), {
 			headers: authHeaders(config, false)
 		});
 	} catch (e) {
@@ -108,12 +103,8 @@ export async function poll(config, ref) {
 		return { status: 'error', error: (task.task_error && task.task_error.message) || 'Meshy task ' + st.toLowerCase() };
 	}
 	if (st === 'SUCCEEDED') {
-		// preview done + refine requested -> kick off refine, keep polling the new task
-		if (ref.phase === 'preview' && ref.mode === 'refine') {
-			const refineId = await createTask(config, { mode: 'refine', preview_task_id: ref.taskId });
-			return { status: 'running', progress: 0.5, ref: { taskId: refineId, phase: 'refine', mode: 'refine' } };
-		}
-		const glb = task.model_urls && (task.model_urls.glb || task.model_urls.gltf);
+		const urls = task.output && task.output.model_urls;
+		const glb = urls && (urls.glb || urls.gltf);
 		if (!glb) return { status: 'error', error: 'Meshy task succeeded but returned no GLB url' };
 		return { status: 'done', resultRef: { url: glb } };
 	}
